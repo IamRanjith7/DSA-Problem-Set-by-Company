@@ -44,7 +44,7 @@
     topic: "",
     access: "ALL",
     solvedFilter: "ALL",
-    sortBy: "encounters_desc",
+    sortBy: "frequency_desc",
     page: 1,
     solvedSlugs: new Set(),
   };
@@ -345,7 +345,7 @@
     if (selected.length === 0) return [];
 
     const maxFreqByProblem = new Map();
-    const maxTeByProblem = new Map();
+    const bestTeByProblem = new Map();
     const maxF3mByProblem = new Map();
     const matchedCompaniesByProblem = new Map();
 
@@ -357,20 +357,24 @@
         if (!p || p.bucket !== state.bucket) continue;
 
         const te = typeof entry.timesEncountered === "number" ? entry.timesEncountered : null;
+        const teBucket = entry.teBucket || null;
         const f3m = typeof entry.f3m === "number" ? entry.f3m : 0;
 
         if (!matchedCompaniesByProblem.has(entry.slug)) {
           matchedCompaniesByProblem.set(entry.slug, []);
           maxFreqByProblem.set(entry.slug, entry.frequency);
-          maxTeByProblem.set(entry.slug, te);
+          bestTeByProblem.set(entry.slug, te !== null ? { count: te, bucket: teBucket, freq: entry.frequency } : null);
           maxF3mByProblem.set(entry.slug, f3m);
         } else {
           if (entry.frequency > maxFreqByProblem.get(entry.slug)) {
             maxFreqByProblem.set(entry.slug, entry.frequency);
           }
-          const prevTe = maxTeByProblem.get(entry.slug);
-          if (te !== null && (prevTe === null || te > prevTe)) {
-            maxTeByProblem.set(entry.slug, te);
+          const prevBest = bestTeByProblem.get(entry.slug);
+          if (
+            te !== null &&
+            (prevBest === null || entry.frequency > prevBest.freq || (entry.frequency === prevBest.freq && te > prevBest.count))
+          ) {
+            bestTeByProblem.set(entry.slug, { count: te, bucket: teBucket, freq: entry.frequency });
           }
           if (f3m > maxF3mByProblem.get(entry.slug)) {
             maxF3mByProblem.set(entry.slug, f3m);
@@ -382,6 +386,7 @@
           name: company.name,
           frequency: entry.frequency,
           timesEncountered: te,
+          teBucket,
         });
       }
     }
@@ -417,16 +422,16 @@
       }
 
       matchedCompanies.sort((a, b) => {
-        const ta = a.timesEncountered ?? -1;
-        const tb = b.timesEncountered ?? -1;
-        if (tb !== ta) return tb - ta;
-        return b.frequency - a.frequency;
+        if (b.frequency !== a.frequency) return b.frequency - a.frequency;
+        return (b.timesEncountered ?? -1) - (a.timesEncountered ?? -1);
       });
 
+      const bestTe = bestTeByProblem.get(pSlug);
       rows.push({
         problem: p,
         frequency: maxFreqByProblem.get(pSlug) || 0,
-        timesEncountered: maxTeByProblem.get(pSlug),
+        timesEncountered: bestTe ? bestTe.count : null,
+        teBucket: bestTe ? bestTe.bucket : null,
         matchedCompanies,
         isSolved,
       });
@@ -434,32 +439,33 @@
 
     rows.sort((a, b) => {
       switch (state.sortBy) {
-        case "frequency_desc":
-          if (b.frequency !== a.frequency) return b.frequency - a.frequency;
-          return (b.timesEncountered ?? -1) - (a.timesEncountered ?? -1);
+        case "encounters_desc": {
+          const ta = a.timesEncountered ?? -1;
+          const tb = b.timesEncountered ?? -1;
+          if (tb !== ta) return tb - ta;
+          return b.frequency - a.frequency;
+        }
         case "companies_desc":
           if (b.matchedCompanies.length !== a.matchedCompanies.length) {
             return b.matchedCompanies.length - a.matchedCompanies.length;
           }
-          if ((b.timesEncountered ?? -1) !== (a.timesEncountered ?? -1)) {
-            return (b.timesEncountered ?? -1) - (a.timesEncountered ?? -1);
-          }
-          return b.frequency - a.frequency;
+          if (b.frequency !== a.frequency) return b.frequency - a.frequency;
+          return (b.timesEncountered ?? -1) - (a.timesEncountered ?? -1);
         case "ac_desc":
           return (b.problem.acRate ?? -1) - (a.problem.acRate ?? -1);
         case "difficulty_asc":
           if (diffRank[a.problem.difficulty] !== diffRank[b.problem.difficulty]) {
             return diffRank[a.problem.difficulty] - diffRank[b.problem.difficulty];
           }
-          return (b.timesEncountered ?? -1) - (a.timesEncountered ?? -1) || b.frequency - a.frequency;
+          return b.frequency - a.frequency || (b.timesEncountered ?? -1) - (a.timesEncountered ?? -1);
         case "id_asc":
           return (parseInt(a.problem.id, 10) || 999999) - (parseInt(b.problem.id, 10) || 999999);
-        case "encounters_desc":
+        case "frequency_desc":
         default: {
+          if (b.frequency !== a.frequency) return b.frequency - a.frequency;
           const ta = a.timesEncountered ?? -1;
           const tb = b.timesEncountered ?? -1;
           if (tb !== ta) return tb - ta;
-          if (b.frequency !== a.frequency) return b.frequency - a.frequency;
           if (b.matchedCompanies.length !== a.matchedCompanies.length) {
             return b.matchedCompanies.length - a.matchedCompanies.length;
           }
@@ -473,8 +479,7 @@
 
   function renderMain() {
     const tl = TIMELINE_LABELS[state.timeline] || TIMELINE_LABELS["6m"];
-    els.freqHeader.textContent =
-      state.timeline === "30d" ? `Frequency (${tl.short})` : `Encounters (${tl.short})`;
+    els.freqHeader.textContent = `Frequency (${tl.short})`;
 
     const totalCompanies = state.dataset.companies.length;
     const selected = [...state.selectedCompanies];
@@ -552,24 +557,26 @@
         const showCompanies = row.matchedCompanies.slice(0, 3);
         const extraCount = row.matchedCompanies.length - showCompanies.length;
         const tooltipText = row.matchedCompanies
-          .map((c) =>
-            c.timesEncountered != null
-              ? `${c.name}: ${c.timesEncountered} (${c.frequency.toFixed(1)}%)`
-              : `${c.name}: ${c.frequency.toFixed(1)}%`
-          )
+          .map((c) => {
+            if (state.timeline !== "30d" && c.timesEncountered != null) {
+              const bTxt = c.teBucket ? ` (${c.teBucket})` : "";
+              return `${c.name}: ${c.frequency.toFixed(1)}% · ${c.timesEncountered}${bTxt}`;
+            }
+            return `${c.name}: ${c.frequency.toFixed(1)}%`;
+          })
           .join("\n");
 
         const companyBadgesHtml =
           showCompanies
             .map((c) => {
-              const numLabel =
-                c.timesEncountered != null
-                  ? `<span class="c-num">${c.timesEncountered}</span>`
-                  : `<span class="c-num">${c.frequency.toFixed(0)}%</span>`;
-              const titleAttr =
-                c.timesEncountered != null
-                  ? `${c.name}: ${c.timesEncountered} encounters (${c.frequency.toFixed(1)}%)`
-                  : `${c.name}: ${c.frequency.toFixed(1)}%`;
+              const hasCount = state.timeline !== "30d" && c.timesEncountered != null;
+              const bPart = c.teBucket && state.timeline !== "3m" ? ` · ${c.teBucket}` : "";
+              const numLabel = hasCount
+                ? `<span class="c-num">${c.timesEncountered}${escapeHtml(bPart)}</span>`
+                : `<span class="c-num">${c.frequency.toFixed(0)}%</span>`;
+              const titleAttr = hasCount
+                ? `${c.name}: ${c.frequency.toFixed(1)}% · ${c.timesEncountered} (${c.teBucket || state.timeline})`
+                : `${c.name}: ${c.frequency.toFixed(1)}%`;
               return `<span class="company-mini" title="${escapeHtml(titleAttr)}">${escapeHtml(c.name)} ${numLabel}</span>`;
             })
             .join("") +
@@ -578,11 +585,12 @@
             : "");
 
         const acText = p.acRate != null ? `${p.acRate.toFixed(1)}%` : "—";
+        const barWidth = Math.max(0, Math.min(100, row.frequency));
         const hasAbs = state.timeline !== "30d" && row.timesEncountered != null;
-        const barWidth = hasAbs
-          ? Math.max(8, Math.min(100, Math.round((row.timesEncountered / maxTe) * 100)))
-          : Math.max(0, Math.min(100, row.frequency));
-        const metricLabel = hasAbs ? `${row.timesEncountered}` : `${row.frequency.toFixed(1)}%`;
+        const bucketSuffix = row.teBucket ? ` (${row.teBucket})` : "";
+        const tePill = hasAbs
+          ? `<span class="te-pill">${row.timesEncountered}${escapeHtml(bucketSuffix)}</span>`
+          : "";
 
         const catBadge =
           p.category && p.category !== "Algorithms"
@@ -607,7 +615,8 @@
           <td class="col-freq" title="${escapeHtml(tooltipText)}">
             <div class="freq-cell">
               <div class="freq-bar-track"><div class="freq-bar-fill" style="width:${barWidth}%"></div></div>
-              <span class="freq-val">${metricLabel}</span>
+              <span class="freq-val">${row.frequency.toFixed(1)}%</span>
+              ${tePill}
             </div>
           </td>
           <td class="col-companies" title="${escapeHtml(tooltipText)}">

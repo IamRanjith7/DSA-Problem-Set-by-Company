@@ -686,8 +686,8 @@ select:focus {
 .col-id { width: 68px; font-variant-numeric: tabular-nums; color: var(--text-muted); }
 .col-diff { width: 96px; }
 .col-ac { width: 100px; font-variant-numeric: tabular-nums; color: var(--text-muted); }
-.col-freq { width: 185px; }
-.col-companies { width: 250px; }
+.col-freq { width: 215px; }
+.col-companies { width: 270px; }
 
 .problem-link {
   color: var(--text);
@@ -777,10 +777,21 @@ select:focus {
 }
 
 .freq-val {
-  min-width: 48px;
+  min-width: 44px;
   text-align: right;
   font-size: 12px;
   font-weight: 600;
+}
+
+.te-pill {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  white-space: nowrap;
 }
 
 .company-badges {

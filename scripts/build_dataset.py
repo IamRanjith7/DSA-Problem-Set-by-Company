@@ -51,8 +51,15 @@ def parse_ac_rate(stats_json):
     return None
 
 
+BUCKET_LABELS = {
+    "three_months": "0-3m",
+    "six_months": "0-6m",
+    "more_than_six_months": "6m+",
+}
+
+
 def parse_company_stats(problem_details):
-    """Map (titleSlug, companySlug) -> timesEncountered (int) from companyTagStatsV2."""
+    """Map (titleSlug, companySlug) -> per-bucket timesEncountered from companyTagStatsV2."""
     stats_lookup = {}
     for slug, details in problem_details.items():
         raw_stats = details.get("companyTagStatsV2")
@@ -63,16 +70,15 @@ def parse_company_stats(problem_details):
         except Exception:
             continue
         by_company = {}
-        for _bucket, entries in parsed.items():
+        for bucket_key, entries in parsed.items():
             if not isinstance(entries, list):
                 continue
+            b_label = BUCKET_LABELS.get(bucket_key, bucket_key)
             for item in entries:
                 cs = item.get("slug")
                 te = item.get("timesEncountered")
                 if cs and te is not None:
-                    te_int = int(te)
-                    if cs not in by_company or te_int > by_company[cs]:
-                        by_company[cs] = te_int
+                    by_company.setdefault(cs, {})[b_label] = int(te)
         if by_company:
             stats_lookup[slug] = by_company
     return stats_lookup
@@ -194,14 +200,30 @@ def build(raw_path, out_path):
                 pslug = e["slug"]
                 p_meta = problems[pslug]
                 te = None
-                if w != "30d":
-                    te_vals = [
-                        stats_lookup[pslug][src]
-                        for src in e["sourceSlugs"]
-                        if pslug in stats_lookup and src in stats_lookup[pslug]
-                    ]
-                    if te_vals:
-                        te = sum(te_vals)
+                te_bucket = None
+                if w != "30d" and pslug in stats_lookup:
+                    allowed = (
+                        ("0-3m",) if w == "3m"
+                        else ("0-3m", "0-6m") if w == "6m"
+                        else ("0-3m", "0-6m", "6m+")
+                    )
+                    total_te = 0
+                    matched_buckets = []
+                    for src in e["sourceSlugs"]:
+                        b_map = stats_lookup[pslug].get(src) or {}
+                        for b in allowed:
+                            if b in b_map:
+                                total_te += b_map[b]
+                                if b not in matched_buckets:
+                                    matched_buckets.append(b)
+                    if matched_buckets:
+                        te = total_te
+                        if len(matched_buckets) == 1:
+                            te_bucket = matched_buckets[0]
+                        elif set(matched_buckets) == {"0-3m", "0-6m"}:
+                            te_bucket = "0-6m"
+                        else:
+                            te_bucket = "all"
 
                 entry = {
                     "slug": pslug,
@@ -209,6 +231,8 @@ def build(raw_path, out_path):
                 }
                 if te is not None:
                     entry["timesEncountered"] = te
+                    if te_bucket:
+                        entry["teBucket"] = te_bucket
                 if pslug in freq_3m_map:
                     entry["f3m"] = freq_3m_map[pslug]
 
@@ -218,11 +242,11 @@ def build(raw_path, out_path):
                 else:
                     non_dsa_cnt += 1
 
-            # Sort by timesEncountered desc (when present), then frequency desc, then numeric id asc
+            # Sort primarily by frequency_desc, with timesEncountered as secondary tiebreaker
             items.sort(
                 key=lambda x: (
-                    -(x.get("timesEncountered") if x.get("timesEncountered") is not None else -1),
                     -x["frequency"],
+                    -(x.get("timesEncountered") if x.get("timesEncountered") is not None else -1),
                     int(problems[x["slug"]]["id"]) if problems[x["slug"]]["id"].isdigit() else 999999,
                 )
             )
@@ -253,7 +277,7 @@ def build(raw_path, out_path):
         "meta": {
             "generatedAt": raw.get("generatedAt") or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "windows": list(WINDOWS),
-            "sortedBy": "timesEncountered_then_frequency_desc",
+            "sortedBy": "frequency_desc_then_timesEncountered",
             "companyCount": len(companies_out),
             "uniqueProblemCount": len(problems),
             "dsaUniqueCount": dsa_unique,
