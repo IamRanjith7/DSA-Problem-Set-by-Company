@@ -216,8 +216,13 @@
       const dt = new Date(data.meta.generatedAt);
       const label = Number.isNaN(dt.getTime())
         ? data.meta.generatedAt
-        : dt.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
-      els.datasetMetaInfo.textContent = `Updated ${label}`;
+        : dt.toLocaleDateString("en-US", {
+            year: "numeric",
+            month: "short",
+            day: "numeric",
+            timeZone: "UTC",
+          });
+      els.datasetMetaInfo.textContent = `Dataset based on companies updated till ${label}`;
     }
 
     populateTopicFilter();
