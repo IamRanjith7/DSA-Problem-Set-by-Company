@@ -1,5 +1,6 @@
 (() => {
   const PRESETS = {
+    faang: ["facebook", "google", "amazon", "apple", "netflix", "microsoft", "uber", "nvidia"],
     core: ["facebook", "google", "amazon", "microsoft", "bloomberg"],
     systems: [
       "apple",
