@@ -1,37 +1,50 @@
 (() => {
-  const FAANG_PLUS = new Set([
-    "facebook",
-    "google",
-    "amazon",
-    "apple",
-    "netflix",
-    "microsoft",
-    "uber",
-    "nvidia",
-  ]);
-  const PAGE_SIZE = 100;
-  const SOLVED_STORAGE_KEY = "lc_explorer_solved_v1";
-  const THEME_STORAGE_KEY = "lc_explorer_theme_v1";
+  const PRESETS = {
+    core: ["facebook", "google", "amazon", "microsoft", "bloomberg"],
+    systems: [
+      "apple",
+      "nvidia",
+      "snowflake",
+      "citadel",
+      "databricks",
+      "openai",
+      "netflix",
+      "cisco",
+      "qualcomm",
+      "dropbox",
+    ],
+    graph: ["uber", "anduril", "tiktok", "waymo", "lyft"],
+    highroi: ["linkedin", "airbnb", "pinterest", "snapchat", "oracle"],
+    finance: ["goldman-sachs", "de-shaw", "visa", "salesforce", "jpmorgan", "capital-one"],
+  };
 
   const TIMELINE_LABELS = {
     "30d": { short: "30d", title: "Last 30 Days", phrase: "Last 30 days" },
     "3m": { short: "3m", title: "Last 3 Months", phrase: "Last 3 months" },
     "6m": { short: "6m", title: "Last 6 Months", phrase: "Last 6 months" },
+    all: { short: "All", title: "All-Time", phrase: "All-time" },
   };
+
+  const PAGE_SIZE = 100;
+  const SOLVED_STORAGE_KEY = "lc_explorer_solved_v1";
+  const THEME_STORAGE_KEY = "lc_explorer_theme_v1";
 
   const state = {
     dataset: null,
     companyBySlug: new Map(),
     selectedCompanies: new Set(["facebook"]),
+    activePreset: null,
+    bucket: "dsa",
     timeline: "6m",
     companySearch: "",
     matchAllSelected: false,
+    seniorFocus: false,
     problemSearch: "",
     difficulty: "ALL",
     topic: "",
     access: "ALL",
     solvedFilter: "ALL",
-    sortBy: "frequency_desc",
+    sortBy: "encounters_desc",
     page: 1,
     solvedSlugs: new Set(),
   };
@@ -43,12 +56,17 @@
     closeSidebarBtn: document.getElementById("closeSidebarBtn"),
     brandSub: document.getElementById("brandSub"),
     companySearch: document.getElementById("companySearch"),
-    presetFaang: document.getElementById("presetFaang"),
+    presetButtons: Array.from(document.querySelectorAll(".preset-btn")),
     presetAll: document.getElementById("presetAll"),
     presetClear: document.getElementById("presetClear"),
     selectedCountLabel: document.getElementById("selectedCountLabel"),
     matchModeToggle: document.getElementById("matchModeToggle"),
     companyList: document.getElementById("companyList"),
+    nonLcToggleBtn: document.getElementById("nonLcToggleBtn"),
+    nonLcBtnLabel: document.getElementById("nonLcBtnLabel"),
+    nonLcDrawer: document.getElementById("nonLcDrawer"),
+    bucketDsaBtn: document.getElementById("bucketDsaBtn"),
+    bucketNonDsaBtn: document.getElementById("bucketNonDsaBtn"),
     activeHeading: document.getElementById("activeHeading"),
     activeSubheading: document.getElementById("activeSubheading"),
     statsPills: document.getElementById("statsPills"),
@@ -56,17 +74,24 @@
     problemSearch: document.getElementById("problemSearch"),
     timelineButtons: Array.from(document.querySelectorAll(".timeline-pills .pill")),
     diffButtons: Array.from(document.querySelectorAll(".difficulty-pills .pill")),
-    freqHeader: document.getElementById("freqHeader"),
+    seniorFocusBtn: document.getElementById("seniorFocusBtn"),
     topicFilter: document.getElementById("topicFilter"),
     accessFilter: document.getElementById("accessFilter"),
     solvedFilter: document.getElementById("solvedFilter"),
     sortSelect: document.getElementById("sortSelect"),
     activeCompanyChips: document.getElementById("activeCompanyChips"),
+    sparseBanner: document.getElementById("sparseBanner"),
+    sparseBannerText: document.getElementById("sparseBannerText"),
+    switchAllTimeBtn: document.getElementById("switchAllTimeBtn"),
+    practicalBanner: document.getElementById("practicalBanner"),
+    practicalBannerText: document.getElementById("practicalBannerText"),
+    freqHeader: document.getElementById("freqHeader"),
     problemsBody: document.getElementById("problemsBody"),
     emptyState: document.getElementById("emptyState"),
     emptyMessage: document.getElementById("emptyMessage"),
     resetFiltersBtn: document.getElementById("resetFiltersBtn"),
     paginationInfo: document.getElementById("paginationInfo"),
+    datasetMetaInfo: document.getElementById("datasetMetaInfo"),
     prevPageBtn: document.getElementById("prevPageBtn"),
     nextPageBtn: document.getElementById("nextPageBtn"),
     pageIndicator: document.getElementById("pageIndicator"),
@@ -85,7 +110,8 @@
       if (savedTheme === "light" || savedTheme === "dark") {
         applyTheme(savedTheme);
       } else {
-        const prefersLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
+        const prefersLight =
+          window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
         applyTheme(prefersLight ? "light" : "dark");
       }
     } catch (_) {
@@ -121,33 +147,33 @@
       .replace(/"/g, "&quot;");
   }
 
-  function getCompanyProblems(company) {
-    if (!company) return [];
-    if (company.timelines && Array.isArray(company.timelines[state.timeline])) {
-      return company.timelines[state.timeline];
-    }
-    return company.problems || [];
+  function getCompanyEntries(company, timeline = state.timeline) {
+    if (!company || !company.timelines) return [];
+    return company.timelines[timeline] || [];
   }
 
-  function getCompanyCount(company) {
-    if (company.counts && typeof company.counts[state.timeline] === "number") {
-      return company.counts[state.timeline];
+  function getCompanyCount(company, timeline = state.timeline, bucket = state.bucket) {
+    if (!company) return 0;
+    const bucketCounts = company.counts && company.counts[bucket];
+    if (bucketCounts && typeof bucketCounts[timeline] === "number") {
+      return bucketCounts[timeline];
     }
-    return getCompanyProblems(company).length;
+    return getCompanyEntries(company, timeline).filter((e) => {
+      const p = state.dataset.problems[e.slug];
+      return p && p.bucket === bucket;
+    }).length;
   }
 
-  function buildIndexes(data) {
+  function populateTopicFilter() {
     const topics = new Set();
-    for (const company of data.companies) {
-      state.companyBySlug.set(company.slug, company);
-    }
-
-    for (const problem of Object.values(data.problems)) {
-      for (const t of problem.topics || []) {
+    for (const p of Object.values(state.dataset.problems)) {
+      if (p.bucket !== state.bucket) continue;
+      for (const t of p.topics || []) {
         topics.add(t);
       }
     }
-
+    const prev = state.topic;
+    els.topicFilter.innerHTML = '<option value="">All Topics</option>';
     const sortedTopics = [...topics].sort((a, b) => a.localeCompare(b));
     for (const topic of sortedTopics) {
       const opt = document.createElement("option");
@@ -155,8 +181,46 @@
       opt.textContent = topic;
       els.topicFilter.appendChild(opt);
     }
+    if (topics.has(prev)) {
+      els.topicFilter.value = prev;
+    } else {
+      state.topic = "";
+      els.topicFilter.value = "";
+    }
+  }
 
-    // Default to first available company if facebook wasn't present
+  function buildIndexes(data) {
+    for (const company of data.companies) {
+      state.companyBySlug.set(company.slug, company);
+    }
+
+    els.presetAll.textContent = `All (${data.companies.length})`;
+    els.bucketDsaBtn.textContent = `DSA (${data.meta.dsaUniqueCount ?? ""})`;
+    els.bucketNonDsaBtn.textContent = `NON-DSA (${data.meta.nonDsaUniqueCount ?? ""})`;
+
+    const noLc = data.meta.noLcPracticalCompanies || [];
+    els.nonLcBtnLabel.textContent = `Practical / Non-LC Loops (${noLc.length})`;
+    els.nonLcDrawer.innerHTML = noLc
+      .map(
+        (item) => `
+        <div class="non-lc-item">
+          <strong>${escapeHtml(item.name)}</strong>
+          <span>${escapeHtml(item.note)}</span>
+        </div>
+      `
+      )
+      .join("");
+
+    if (data.meta.generatedAt) {
+      const dt = new Date(data.meta.generatedAt);
+      const label = Number.isNaN(dt.getTime())
+        ? data.meta.generatedAt
+        : dt.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+      els.datasetMetaInfo.textContent = `Updated ${label}`;
+    }
+
+    populateTopicFilter();
+
     if (!state.companyBySlug.has("facebook") && data.companies.length > 0) {
       state.selectedCompanies = new Set([data.companies[0].slug]);
     }
@@ -164,31 +228,43 @@
 
   function renderSidebar() {
     const tl = TIMELINE_LABELS[state.timeline] || TIMELINE_LABELS["6m"];
-    els.brandSub.textContent = `Top 50 · ${tl.title}`;
+    const totalCompanies = state.dataset.companies.length;
+    els.brandSub.textContent = `${totalCompanies} Companies · ${tl.title}`;
+
+    for (const btn of els.presetButtons) {
+      btn.classList.toggle("active", btn.dataset.preset === state.activePreset);
+    }
 
     const q = state.companySearch.trim().toLowerCase();
-    const companies = state.dataset.companies.filter((c) =>
-      !q || c.name.toLowerCase().includes(q) || c.slug.toLowerCase().includes(q)
+    const companies = state.dataset.companies.filter(
+      (c) => !q || c.name.toLowerCase().includes(q) || c.slug.toLowerCase().includes(q)
     );
 
-    els.selectedCountLabel.textContent = `${state.selectedCompanies.size} of ${state.dataset.companies.length} selected`;
+    els.selectedCountLabel.textContent = `${state.selectedCompanies.size} of ${totalCompanies} selected`;
 
     const frag = document.createDocumentFragment();
     for (const company of companies) {
       const isSelected = state.selectedCompanies.has(company.slug);
-      const count = getCompanyCount(company);
+      const count = getCompanyCount(company, state.timeline, state.bucket);
       const li = document.createElement("li");
       li.className = `company-item${isSelected ? " selected" : ""}`;
       li.setAttribute("role", "option");
       li.setAttribute("aria-selected", String(isSelected));
       li.dataset.slug = company.slug;
 
+      const practicalBadge = company.practicalLoop
+        ? '<span class="practical-tag" title="Practical / Multi-Part Loop — LeetCode frequency alone is insufficient">Practical</span>'
+        : "";
+
       li.innerHTML = `
         <span class="company-left">
           <input class="company-checkbox" type="checkbox" ${isSelected ? "checked" : ""} tabindex="-1" aria-hidden="true" />
           <span class="company-name">${escapeHtml(company.name)}</span>
         </span>
-        <span class="company-count">${count}</span>
+        <span class="company-right">
+          ${practicalBadge}
+          <span class="company-count">${count}</span>
+        </span>
       `;
       frag.appendChild(li);
     }
@@ -218,27 +294,94 @@
     els.activeCompanyChips.appendChild(frag);
   }
 
+  function renderBanners() {
+    const selected = [...state.selectedCompanies];
+    const tl = TIMELINE_LABELS[state.timeline] || TIMELINE_LABELS["6m"];
+
+    // Sparse (<5) inline fallback banner for non-All-Time windows
+    if (state.timeline !== "all" && selected.length > 0) {
+      const sparse = [];
+      for (const slug of selected) {
+        const c = state.companyBySlug.get(slug);
+        if (!c) continue;
+        const curCount = getCompanyCount(c, state.timeline, state.bucket);
+        const allCount = getCompanyCount(c, "all", state.bucket);
+        if (curCount < 5 && allCount > curCount) {
+          sparse.push({ name: c.name, curCount, allCount });
+        }
+      }
+      if (sparse.length > 0) {
+        if (sparse.length === 1) {
+          const s = sparse[0];
+          els.sparseBannerText.textContent = `${s.name} has only ${s.curCount} ${state.bucket.toUpperCase()} problem${s.curCount === 1 ? "" : "s"} in ${tl.title} (${s.allCount} in All-Time).`;
+        } else {
+          const names = sparse.slice(0, 4).map((s) => s.name).join(", ");
+          const more = sparse.length > 4 ? ` +${sparse.length - 4} more` : "";
+          els.sparseBannerText.textContent = `${sparse.length} selected companies (${names}${more}) have < 5 problems in ${tl.title}.`;
+        }
+        els.sparseBanner.classList.remove("hidden");
+      } else {
+        els.sparseBanner.classList.add("hidden");
+      }
+    } else {
+      els.sparseBanner.classList.add("hidden");
+    }
+
+    // Practical / Multi-Part Loop notice
+    const practicalSelected = selected
+      .map((s) => state.companyBySlug.get(s))
+      .filter((c) => c && c.practicalLoop);
+    if (practicalSelected.length > 0 && state.bucket === "dsa") {
+      const names = practicalSelected.map((c) => c.name).join(", ");
+      els.practicalBannerText.textContent = `Practical / Multi-Part Loop (${names}): LeetCode frequency alone is insufficient for these loops—pair with practical debugging, concurrency, or multi-part design prep.`;
+      els.practicalBanner.classList.remove("hidden");
+    } else {
+      els.practicalBanner.classList.add("hidden");
+    }
+  }
+
   function getMatchingProblems() {
     const selected = [...state.selectedCompanies];
     if (selected.length === 0) return [];
 
-    const freqByProblem = new Map();
+    const maxFreqByProblem = new Map();
+    const maxTeByProblem = new Map();
+    const maxF3mByProblem = new Map();
     const matchedCompaniesByProblem = new Map();
 
     for (const cSlug of selected) {
       const company = state.companyBySlug.get(cSlug);
       if (!company) continue;
-      for (const entry of getCompanyProblems(company)) {
+      for (const entry of getCompanyEntries(company, state.timeline)) {
+        const p = state.dataset.problems[entry.slug];
+        if (!p || p.bucket !== state.bucket) continue;
+
+        const te = typeof entry.timesEncountered === "number" ? entry.timesEncountered : null;
+        const f3m = typeof entry.f3m === "number" ? entry.f3m : 0;
+
         if (!matchedCompaniesByProblem.has(entry.slug)) {
           matchedCompaniesByProblem.set(entry.slug, []);
-          freqByProblem.set(entry.slug, entry.frequency);
-        } else if (entry.frequency > freqByProblem.get(entry.slug)) {
-          freqByProblem.set(entry.slug, entry.frequency);
+          maxFreqByProblem.set(entry.slug, entry.frequency);
+          maxTeByProblem.set(entry.slug, te);
+          maxF3mByProblem.set(entry.slug, f3m);
+        } else {
+          if (entry.frequency > maxFreqByProblem.get(entry.slug)) {
+            maxFreqByProblem.set(entry.slug, entry.frequency);
+          }
+          const prevTe = maxTeByProblem.get(entry.slug);
+          if (te !== null && (prevTe === null || te > prevTe)) {
+            maxTeByProblem.set(entry.slug, te);
+          }
+          if (f3m > maxF3mByProblem.get(entry.slug)) {
+            maxF3mByProblem.set(entry.slug, f3m);
+          }
         }
+
         matchedCompaniesByProblem.get(entry.slug).push({
           slug: company.slug,
           name: company.name,
           frequency: entry.frequency,
+          timesEncountered: te,
         });
       }
     }
@@ -254,6 +397,11 @@
       const p = state.dataset.problems[pSlug];
       if (!p) continue;
 
+      if (state.seniorFocus) {
+        if (p.difficulty === "Easy") continue;
+        if ((maxF3mByProblem.get(pSlug) || 0) < 40) continue;
+      }
+
       if (state.difficulty !== "ALL" && p.difficulty !== state.difficulty) continue;
       if (state.access === "FREE" && p.paidOnly) continue;
       if (state.access === "PAID" && !p.paidOnly) continue;
@@ -264,14 +412,21 @@
       if (state.solvedFilter === "UNSOLVED" && isSolved) continue;
 
       if (search) {
-        const hay = `${p.id} ${p.title} ${(p.topics || []).join(" ")}`.toLowerCase();
+        const hay = `${p.id} ${p.title} ${p.category || ""} ${(p.topics || []).join(" ")}`.toLowerCase();
         if (!hay.includes(search)) continue;
       }
 
-      matchedCompanies.sort((a, b) => b.frequency - a.frequency);
+      matchedCompanies.sort((a, b) => {
+        const ta = a.timesEncountered ?? -1;
+        const tb = b.timesEncountered ?? -1;
+        if (tb !== ta) return tb - ta;
+        return b.frequency - a.frequency;
+      });
+
       rows.push({
         problem: p,
-        frequency: freqByProblem.get(pSlug) || 0,
+        frequency: maxFreqByProblem.get(pSlug) || 0,
+        timesEncountered: maxTeByProblem.get(pSlug),
         matchedCompanies,
         isSolved,
       });
@@ -279,9 +434,15 @@
 
     rows.sort((a, b) => {
       switch (state.sortBy) {
+        case "frequency_desc":
+          if (b.frequency !== a.frequency) return b.frequency - a.frequency;
+          return (b.timesEncountered ?? -1) - (a.timesEncountered ?? -1);
         case "companies_desc":
           if (b.matchedCompanies.length !== a.matchedCompanies.length) {
             return b.matchedCompanies.length - a.matchedCompanies.length;
+          }
+          if ((b.timesEncountered ?? -1) !== (a.timesEncountered ?? -1)) {
+            return (b.timesEncountered ?? -1) - (a.timesEncountered ?? -1);
           }
           return b.frequency - a.frequency;
         case "ac_desc":
@@ -290,16 +451,20 @@
           if (diffRank[a.problem.difficulty] !== diffRank[b.problem.difficulty]) {
             return diffRank[a.problem.difficulty] - diffRank[b.problem.difficulty];
           }
-          return b.frequency - a.frequency;
+          return (b.timesEncountered ?? -1) - (a.timesEncountered ?? -1) || b.frequency - a.frequency;
         case "id_asc":
           return (parseInt(a.problem.id, 10) || 999999) - (parseInt(b.problem.id, 10) || 999999);
-        case "frequency_desc":
-        default:
+        case "encounters_desc":
+        default: {
+          const ta = a.timesEncountered ?? -1;
+          const tb = b.timesEncountered ?? -1;
+          if (tb !== ta) return tb - ta;
           if (b.frequency !== a.frequency) return b.frequency - a.frequency;
           if (b.matchedCompanies.length !== a.matchedCompanies.length) {
             return b.matchedCompanies.length - a.matchedCompanies.length;
           }
           return (parseInt(a.problem.id, 10) || 999999) - (parseInt(b.problem.id, 10) || 999999);
+        }
       }
     });
 
@@ -308,38 +473,48 @@
 
   function renderMain() {
     const tl = TIMELINE_LABELS[state.timeline] || TIMELINE_LABELS["6m"];
-    els.freqHeader.textContent = `Frequency (${tl.short})`;
+    els.freqHeader.textContent =
+      state.timeline === "30d" ? `Frequency (${tl.short})` : `Encounters (${tl.short})`;
 
+    const totalCompanies = state.dataset.companies.length;
     const selected = [...state.selectedCompanies];
+    const bucketLabel = state.bucket === "dsa" ? "DSA" : "NON-DSA (SQL / JS / Shell / Pandas)";
+    const seniorNote = state.seniorFocus ? " · Senior Focus (Med/Hard, 3m ≥ 40%)" : "";
+
     if (selected.length === 0) {
       els.activeHeading.textContent = "No companies selected";
       els.activeSubheading.textContent = "Toggle one or more companies in the left panel";
     } else if (selected.length === 1) {
       const c = state.companyBySlug.get(selected[0]);
       els.activeHeading.textContent = c ? c.name : selected[0];
-      els.activeSubheading.textContent = `${tl.phrase} · sorted by interview frequency`;
-    } else if (selected.length === state.dataset.companies.length) {
-      els.activeHeading.textContent = `All ${selected.length} Companies`;
+      els.activeSubheading.textContent = `${bucketLabel} · ${tl.phrase}${seniorNote}`;
+    } else if (selected.length === totalCompanies) {
+      els.activeHeading.textContent = `All ${totalCompanies} Companies`;
       els.activeSubheading.textContent = state.matchAllSelected
-        ? `Problems appearing in all selected companies (${tl.phrase.toLowerCase()})`
-        : `Combined problems across all ${selected.length} companies (${tl.phrase.toLowerCase()})`;
+        ? `${bucketLabel} in every selected company (${tl.phrase.toLowerCase()})${seniorNote}`
+        : `Combined ${bucketLabel} across all ${totalCompanies} companies (${tl.phrase.toLowerCase()})${seniorNote}`;
     } else {
       els.activeHeading.textContent = `${selected.length} Companies Selected`;
       els.activeSubheading.textContent = state.matchAllSelected
-        ? `Intersection (${tl.phrase.toLowerCase()}): problems in every selected company`
-        : `Union (${tl.phrase.toLowerCase()}): problems in any selected company`;
+        ? `Intersection (${bucketLabel}, ${tl.phrase.toLowerCase()})${seniorNote}`
+        : `Union (${bucketLabel}, ${tl.phrase.toLowerCase()})${seniorNote}`;
     }
 
     renderActiveChips();
+    renderBanners();
 
     const rows = getMatchingProblems();
     let easy = 0;
     let medium = 0;
     let hard = 0;
+    let maxTe = 1;
     for (const r of rows) {
       if (r.problem.difficulty === "Easy") easy++;
       else if (r.problem.difficulty === "Medium") medium++;
       else if (r.problem.difficulty === "Hard") hard++;
+      if (r.timesEncountered != null && r.timesEncountered > maxTe) {
+        maxTe = r.timesEncountered;
+      }
     }
 
     els.statsPills.innerHTML = `
@@ -377,22 +552,42 @@
         const showCompanies = row.matchedCompanies.slice(0, 3);
         const extraCount = row.matchedCompanies.length - showCompanies.length;
         const tooltipText = row.matchedCompanies
-          .map((c) => `${c.name}: ${c.frequency.toFixed(1)}%`)
+          .map((c) =>
+            c.timesEncountered != null
+              ? `${c.name}: ${c.timesEncountered} (${c.frequency.toFixed(1)}%)`
+              : `${c.name}: ${c.frequency.toFixed(1)}%`
+          )
           .join("\n");
 
         const companyBadgesHtml =
           showCompanies
-            .map(
-              (c) =>
-                `<span class="company-mini" title="${escapeHtml(c.name)}: ${c.frequency.toFixed(1)}%">${escapeHtml(c.name)}</span>`
-            )
+            .map((c) => {
+              const numLabel =
+                c.timesEncountered != null
+                  ? `<span class="c-num">${c.timesEncountered}</span>`
+                  : `<span class="c-num">${c.frequency.toFixed(0)}%</span>`;
+              const titleAttr =
+                c.timesEncountered != null
+                  ? `${c.name}: ${c.timesEncountered} encounters (${c.frequency.toFixed(1)}%)`
+                  : `${c.name}: ${c.frequency.toFixed(1)}%`;
+              return `<span class="company-mini" title="${escapeHtml(titleAttr)}">${escapeHtml(c.name)} ${numLabel}</span>`;
+            })
             .join("") +
           (extraCount > 0
             ? `<span class="company-mini" title="${escapeHtml(tooltipText)}">+${extraCount}</span>`
             : "");
 
         const acText = p.acRate != null ? `${p.acRate.toFixed(1)}%` : "—";
-        const freqWidth = Math.max(0, Math.min(100, row.frequency));
+        const hasAbs = state.timeline !== "30d" && row.timesEncountered != null;
+        const barWidth = hasAbs
+          ? Math.max(8, Math.min(100, Math.round((row.timesEncountered / maxTe) * 100)))
+          : Math.max(0, Math.min(100, row.frequency));
+        const metricLabel = hasAbs ? `${row.timesEncountered}` : `${row.frequency.toFixed(1)}%`;
+
+        const catBadge =
+          p.category && p.category !== "Algorithms"
+            ? `<span class="cat-badge">${escapeHtml(p.category)}</span>`
+            : "";
 
         tr.innerHTML = `
           <td class="col-done">
@@ -403,6 +598,7 @@
             <div class="title-row">
               <a class="problem-link" href="https://leetcode.com/problems/${encodeURIComponent(p.slug)}/" target="_blank" rel="noopener noreferrer">${escapeHtml(p.title)}</a>
               ${p.paidOnly ? '<span class="lock-badge">Premium</span>' : ""}
+              ${catBadge}
             </div>
             ${topicsHtml ? `<div class="topic-row">${topicsHtml}</div>` : ""}
           </td>
@@ -410,8 +606,8 @@
           <td class="col-ac">${acText}</td>
           <td class="col-freq" title="${escapeHtml(tooltipText)}">
             <div class="freq-cell">
-              <div class="freq-bar-track"><div class="freq-bar-fill" style="width:${freqWidth}%"></div></div>
-              <span class="freq-val">${row.frequency.toFixed(1)}%</span>
+              <div class="freq-bar-track"><div class="freq-bar-fill" style="width:${barWidth}%"></div></div>
+              <span class="freq-val">${metricLabel}</span>
             </div>
           </td>
           <td class="col-companies" title="${escapeHtml(tooltipText)}">
@@ -432,6 +628,16 @@
     els.nextPageBtn.disabled = state.page >= totalPages;
   }
 
+  function setTimeline(timeline) {
+    state.timeline = timeline;
+    for (const b of els.timelineButtons) {
+      b.classList.toggle("active", b.dataset.timeline === timeline);
+    }
+    state.page = 1;
+    renderSidebar();
+    renderMain();
+  }
+
   function wireEvents() {
     els.openSidebarBtn.addEventListener("click", () => toggleSidebar(true));
     els.closeSidebarBtn.addEventListener("click", () => toggleSidebar(false));
@@ -442,6 +648,27 @@
       applyTheme(cur === "dark" ? "light" : "dark");
     });
 
+    els.nonLcToggleBtn.addEventListener("click", () => {
+      const open = els.nonLcDrawer.classList.toggle("hidden");
+      els.nonLcToggleBtn.setAttribute("aria-expanded", String(!open));
+    });
+
+    for (const tab of [els.bucketDsaBtn, els.bucketNonDsaBtn]) {
+      tab.addEventListener("click", () => {
+        const nextBucket = tab.dataset.bucket;
+        if (nextBucket === state.bucket) return;
+        state.bucket = nextBucket;
+        els.bucketDsaBtn.classList.toggle("active", nextBucket === "dsa");
+        els.bucketNonDsaBtn.classList.toggle("active", nextBucket === "non-dsa");
+        els.bucketDsaBtn.setAttribute("aria-selected", String(nextBucket === "dsa"));
+        els.bucketNonDsaBtn.setAttribute("aria-selected", String(nextBucket === "non-dsa"));
+        state.page = 1;
+        populateTopicFilter();
+        renderSidebar();
+        renderMain();
+      });
+    }
+
     els.companySearch.addEventListener("input", (e) => {
       state.companySearch = e.target.value;
       renderSidebar();
@@ -451,6 +678,7 @@
       const item = e.target.closest(".company-item");
       if (!item) return;
       const slug = item.dataset.slug;
+      state.activePreset = null;
       if (state.selectedCompanies.has(slug)) {
         state.selectedCompanies.delete(slug);
       } else {
@@ -464,22 +692,27 @@
     els.activeCompanyChips.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-remove-slug]");
       if (!btn) return;
+      state.activePreset = null;
       state.selectedCompanies.delete(btn.dataset.removeSlug);
       state.page = 1;
       renderSidebar();
       renderMain();
     });
 
-    els.presetFaang.addEventListener("click", () => {
-      state.selectedCompanies = new Set(
-        state.dataset.companies.filter((c) => FAANG_PLUS.has(c.slug)).map((c) => c.slug)
-      );
-      state.page = 1;
-      renderSidebar();
-      renderMain();
-    });
+    for (const btn of els.presetButtons) {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.preset;
+        const slugs = PRESETS[key] || [];
+        state.activePreset = key;
+        state.selectedCompanies = new Set(slugs.filter((s) => state.companyBySlug.has(s)));
+        state.page = 1;
+        renderSidebar();
+        renderMain();
+      });
+    }
 
     els.presetAll.addEventListener("click", () => {
+      state.activePreset = null;
       state.selectedCompanies = new Set(state.dataset.companies.map((c) => c.slug));
       state.page = 1;
       renderSidebar();
@@ -487,6 +720,7 @@
     });
 
     els.presetClear.addEventListener("click", () => {
+      state.activePreset = null;
       state.selectedCompanies.clear();
       state.page = 1;
       renderSidebar();
@@ -506,15 +740,10 @@
     });
 
     for (const btn of els.timelineButtons) {
-      btn.addEventListener("click", () => {
-        for (const b of els.timelineButtons) b.classList.remove("active");
-        btn.classList.add("active");
-        state.timeline = btn.dataset.timeline;
-        state.page = 1;
-        renderSidebar();
-        renderMain();
-      });
+      btn.addEventListener("click", () => setTimeline(btn.dataset.timeline));
     }
+
+    els.switchAllTimeBtn.addEventListener("click", () => setTimeline("all"));
 
     for (const btn of els.diffButtons) {
       btn.addEventListener("click", () => {
@@ -525,6 +754,25 @@
         renderMain();
       });
     }
+
+    els.seniorFocusBtn.addEventListener("click", () => {
+      state.seniorFocus = !state.seniorFocus;
+      els.seniorFocusBtn.classList.toggle("active", state.seniorFocus);
+      els.seniorFocusBtn.setAttribute("aria-pressed", String(state.seniorFocus));
+
+      const easyBtn = els.diffButtons.find((b) => b.dataset.diff === "Easy");
+      if (easyBtn) {
+        easyBtn.disabled = state.seniorFocus;
+        if (state.seniorFocus && state.difficulty === "Easy") {
+          state.difficulty = "ALL";
+          for (const b of els.diffButtons) {
+            b.classList.toggle("active", b.dataset.diff === "ALL");
+          }
+        }
+      }
+      state.page = 1;
+      renderMain();
+    });
 
     els.topicFilter.addEventListener("change", (e) => {
       state.topic = e.target.value;
@@ -566,6 +814,7 @@
     els.resetFiltersBtn.addEventListener("click", () => {
       state.problemSearch = "";
       state.difficulty = "ALL";
+      state.seniorFocus = false;
       state.topic = "";
       state.access = "ALL";
       state.solvedFilter = "ALL";
@@ -575,7 +824,10 @@
       els.accessFilter.value = "ALL";
       els.solvedFilter.value = "ALL";
       els.matchModeToggle.checked = false;
+      els.seniorFocusBtn.classList.remove("active");
+      els.seniorFocusBtn.setAttribute("aria-pressed", "false");
       for (const b of els.diffButtons) {
+        b.disabled = false;
         b.classList.toggle("active", b.dataset.diff === "ALL");
       }
       if (state.selectedCompanies.size === 0 && state.dataset.companies.length > 0) {
