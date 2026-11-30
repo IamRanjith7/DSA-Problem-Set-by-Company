@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LeetCode Company Explorer — Senior SDE Prep</title>
-  <link rel="stylesheet" href="./styles.css?v=20261130b" />
+  <link rel="stylesheet" href="./styles.css?v=20261130c" />
 </head>
 <body>
   <div class="app-shell">
@@ -35,14 +35,14 @@
         <div class="preset-section">
           <div class="preset-label">Senior SDE Presets</div>
           <div class="quick-presets">
-            <button class="chip-btn preset-btn" data-preset="faang" type="button" title="Meta, Google, Amazon, Apple, Netflix, Microsoft, Uber, Nvidia">FAANG+</button>
-            <button class="chip-btn preset-btn" data-preset="core" type="button" title="Google, Amazon, Meta, Microsoft, Bloomberg">Core Big Tech</button>
-            <button class="chip-btn preset-btn" data-preset="systems" type="button" title="Apple, Nvidia, Snowflake, Citadel, Databricks, OpenAI, Netflix, Cisco, Qualcomm, Dropbox">Systems</button>
-            <button class="chip-btn preset-btn" data-preset="graph" type="button" title="Uber, Anduril, TikTok / ByteDance, Waymo, Lyft">Graph &amp; Spatial</button>
-            <button class="chip-btn preset-btn" data-preset="highroi" type="button" title="LinkedIn, Airbnb, Pinterest, Snap, Oracle">High-ROI Small</button>
-            <button class="chip-btn preset-btn" data-preset="finance" type="button" title="Goldman Sachs, DE Shaw, Visa, Salesforce, JPMorgan, Capital One">Finance &amp; OA</button>
-            <button id="presetAll" class="chip-btn" type="button">All</button>
-            <button id="presetClear" class="chip-btn" type="button">Clear</button>
+            <button class="chip-btn preset-btn" data-preset="faang" type="button" title="Major consumer &amp; cloud tech giants with classic high-volume DSA loops">FAANG+</button>
+            <button class="chip-btn preset-btn" data-preset="core" type="button" title="High-volume, standardized DSA interview loops across top tech firms">Core Big Tech</button>
+            <button class="chip-btn preset-btn" data-preset="systems" type="button" title="Stateful design, concurrency, low-level, and infra-heavy coding loops">Systems</button>
+            <button class="chip-btn preset-btn" data-preset="graph" type="button" title="Heavy emphasis on graphs, shortest paths, grids, and spatial/routing problems">Graph &amp; Spatial</button>
+            <button class="chip-btn preset-btn" data-preset="highroi" type="button" title="Smaller, focused question pools where top problems yield high interview coverage per hour">High-ROI Small</button>
+            <button class="chip-btn preset-btn" data-preset="finance" type="button" title="Online-assessment heavy and fintech/quant coding patterns">Finance &amp; OA</button>
+            <button id="presetAll" class="chip-btn" type="button" title="Select all active companies in the dataset">All</button>
+            <button id="presetClear" class="chip-btn" type="button" title="Deselect all companies">Clear</button>
           </div>
         </div>
 
@@ -74,8 +74,8 @@
             ☰ Companies
           </button>
           <div class="bucket-nav" role="tablist" aria-label="Problem dataset bucket">
-            <button id="bucketDsaBtn" class="bucket-tab active" data-bucket="dsa" type="button" role="tab" aria-selected="true">DSA</button>
-            <button id="bucketNonDsaBtn" class="bucket-tab" data-bucket="non-dsa" type="button" role="tab" aria-selected="false">NON-DSA</button>
+            <button id="bucketDsaBtn" class="bucket-tab active" data-bucket="dsa" type="button" role="tab" aria-selected="true" title="Algorithms and Concurrency problems">DSA</button>
+            <button id="bucketNonDsaBtn" class="bucket-tab" data-bucket="non-dsa" type="button" role="tab" aria-selected="false" title="Database (SQL), JavaScript, Shell, and Pandas problems">NON-DSA</button>
           </div>
           <div class="title-block">
             <h2 id="activeHeading">Select a company</h2>
@@ -100,10 +100,10 @@
         </div>
 
         <div class="timeline-pills" role="group" aria-label="Timeline filter">
-          <button class="pill" data-timeline="30d" type="button">30 Days</button>
-          <button class="pill" data-timeline="3m" type="button">3 Months</button>
-          <button class="pill active" data-timeline="6m" type="button">6 Months</button>
-          <button class="pill" data-timeline="all" type="button">All-Time</button>
+          <button class="pill" data-timeline="30d" type="button" title="Problems tagged within the last 30 days">30 Days</button>
+          <button class="pill" data-timeline="3m" type="button" title="Problems tagged within the last 3 months">3 Months</button>
+          <button class="pill active" data-timeline="6m" type="button" title="Problems tagged within the last 6 months">6 Months</button>
+          <button class="pill" data-timeline="all" type="button" title="All historical problems tagged for the selected companies">All-Time</button>
         </div>
 
         <div class="difficulty-pills" role="group" aria-label="Difficulty filter">
@@ -190,6 +190,6 @@
     </main>
   </div>
 
-  <script src="./app.js?v=20261130b"></script>
+  <script src="./app.js?v=20261130c"></script>
 </body>
 </html>

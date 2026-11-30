@@ -870,7 +870,7 @@
     loadLocalPrefs();
     wireEvents();
     try {
-      const resp = await fetch("./data/companies.json?v=20261130b");
+      const resp = await fetch("./data/companies.json?v=20261130c");
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       state.dataset = await resp.json();
       buildIndexes(state.dataset);
